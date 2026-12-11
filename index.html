@@ -1,0 +1,201 @@
+<!DOCTYPE html>
+<html lang="hu">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Okosotthon és Villanyszerelés GitHub</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,400;12..96,700&display=swap">
+<style>
+:root{
+  --bg:#101c2c; --ink:#f3efe6; --muted:#9db0c6; --sun:#ffb429; --sky:#52c7f2;
+  color-scheme: dark;
+  box-sizing:border-box;
+  padding-top:env(safe-area-inset-top,0px);
+  padding-bottom:env(safe-area-inset-bottom,0px);
+}
+*,*::before,*::after{box-sizing:inherit}
+html,body{height:100%;margin:0;background:var(--bg);color:var(--ink);
+  font-family:"Bricolage Grotesque",system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+.hero{position:relative;height:100%;min-height:520px;overflow:hidden}
+canvas{position:absolute;inset:0;width:100%;height:100%;display:block}
+.copy{position:absolute;left:clamp(20px,5vw,72px);top:50%;transform:translateY(-50%);max-width:min(30rem,88vw);pointer-events:none}
+h1{margin:0 0 .5em;font-weight:700;font-size:clamp(2.2rem,6.2vw,4.6rem);line-height:1;letter-spacing:-.02em}
+p{margin:0;font-size:clamp(1rem,1.7vw,1.2rem);line-height:1.5;color:var(--muted);max-width:30em}
+.label{position:absolute;right:clamp(20px,5vw,72px);bottom:calc(24px + env(safe-area-inset-bottom,0px));
+  font-size:1rem;color:var(--sun);transition:opacity .5s;opacity:0}
+.label.on{opacity:1}
+@media (max-width:800px){
+  .copy{top:auto;bottom:calc(64px + env(safe-area-inset-bottom,0px));transform:none}
+  .label{left:clamp(20px,5vw,72px);right:auto;bottom:calc(28px + env(safe-area-inset-bottom,0px))}
+}
+</style>
+</head>
+<body>
+<div class="hero">
+  <canvas id="c" aria-hidden="true"></canvas>
+  <div class="copy">
+    <h1>Okosotthon és Villanyszerelés</h1>
+    <p>Villanyszerelés, szigetüzemű napelemes rendszerek és okosotthon, Home Assistant köré építve.</p>
+  </div>
+  <div class="label" id="label" aria-hidden="true"></div>
+</div>
+<script>
+(function(){
+  var cv=document.getElementById('c'), ctx=cv.getContext('2d'), labelEl=document.getElementById('label');
+  var reduce=window.matchMedia&&matchMedia('(prefers-reduced-motion: reduce)').matches;
+  var W=0,H=0,dpr=1,N=0,P=[],targets=[],shapeIdx=0,phase='free',phaseT=0,mouse={x:-999,y:-999};
+  var FREE=2.4, FORM=4.6;
+  var PI=Math.PI;
+
+  // Alakzatok 240x240-es rajzvásznon
+  var shapes=[
+    {name:'Okosotthon',draw:function(g){
+      g.beginPath();g.moveTo(25,120);g.lineTo(120,35);g.lineTo(215,120);
+      g.moveTo(48,104);g.lineTo(48,205);g.lineTo(192,205);g.lineTo(192,104);g.stroke();
+      g.beginPath();g.arc(120,172,22,-2.4,-0.74);g.stroke();
+      g.beginPath();g.arc(120,172,42,-2.4,-0.74);g.stroke();
+      g.beginPath();g.arc(120,172,7,0,2*PI);g.fill();
+    }},
+    {name:'Világítás',draw:function(g){
+      g.beginPath();g.arc(120,100,58,0.3*PI,0.7*PI,true);
+      g.lineTo(98,172);g.moveTo(154,147);g.lineTo(142,172);
+      g.moveTo(98,172);g.lineTo(142,172);g.moveTo(104,190);g.lineTo(136,190);g.moveTo(112,208);g.lineTo(128,208);
+      g.moveTo(104,112);g.lineTo(120,132);g.lineTo(136,112);g.stroke();
+      [-90,-50,-130,-10,-170].forEach(function(a){var r=a*PI/180;
+        g.beginPath();g.moveTo(120+Math.cos(r)*74,100+Math.sin(r)*74);g.lineTo(120+Math.cos(r)*92,100+Math.sin(r)*92);g.stroke();});
+    }},
+    {name:'Napelem',draw:function(g){
+      g.beginPath();g.moveTo(48,125);g.lineTo(192,125);g.lineTo(214,196);g.lineTo(26,196);g.closePath();
+      [.25,.5,.75].forEach(function(t){g.moveTo(48+144*t,125);g.lineTo(26+188*t,196);});
+      g.moveTo(37,160);g.lineTo(203,160);g.stroke();
+      g.beginPath();g.arc(176,58,20,0,2*PI);g.fill();
+      for(var i=0;i<8;i++){var a=i*PI/4;g.beginPath();g.moveTo(176+Math.cos(a)*30,58+Math.sin(a)*30);g.lineTo(176+Math.cos(a)*44,58+Math.sin(a)*44);g.stroke();}
+    }},
+    {name:'Áram',draw:function(g){
+      g.beginPath();g.moveTo(138,18);g.lineTo(66,134);g.lineTo(114,134);g.lineTo(98,224);g.lineTo(176,100);g.lineTo(128,100);g.closePath();g.stroke();g.fill();
+    }},
+    {name:'Akkumulátor',draw:function(g){
+      g.strokeRect(34,78,152,104);g.fillRect(186,110,16,40);
+      g.fillRect(52,96,32,68);g.fillRect(94,96,32,68);g.strokeRect(136,96,32,68);
+    }}
+  ];
+
+  function buildTargets(){
+    targets=shapes.map(function(s){
+      var o=document.createElement('canvas');o.width=o.height=240;var g=o.getContext('2d');
+      g.lineWidth=9;g.lineJoin='round';g.lineCap='round';g.strokeStyle='#fff';g.fillStyle='#fff';
+      s.draw(g);
+      var d=g.getImageData(0,0,240,240).data,pts=[],step=4;
+      for(var y=0;y<240;y+=step)for(var x=0;x<240;x+=step){
+        if(d[(y*240+x)*4+3]>128)pts.push([x/240,y/240]);}
+      return pts;
+    });
+  }
+
+  function layout(){
+    dpr=Math.min(window.devicePixelRatio||1,2);
+    W=cv.clientWidth;H=cv.clientHeight;
+    cv.width=W*dpr;cv.height=H*dpr;ctx.setTransform(dpr,0,0,dpr,0,0);
+    ctx.fillStyle='#101c2c';ctx.fillRect(0,0,W,H);
+    var want=Math.round(Math.min(1100,Math.max(450,W*H/1400)));
+    while(P.length<want)P.push({x:Math.random()*W,y:Math.random()*H,vx:Math.random()-.5,vy:Math.random()-.5,tx:0,ty:0,has:false,c:Math.random()<.72?0:1});
+    P.length=want;N=want;
+    assign();
+  }
+
+  function frame(){ // hová kerül az alakzat
+    var wide=W>800, size=wide?Math.min(W*.42,H*.78):Math.min(W*.86,H*.42);
+    return {cx:wide?W*.68:W*.5, cy:wide?H*.5:H*.3, size:size};
+  }
+
+  function assign(){
+    var pts=targets[shapeIdx],f=frame(),i;
+    var idx=pts.map(function(_,k){return k;});
+    for(i=idx.length-1;i>0;i--){var j=(Math.random()*(i+1))|0,t=idx[i];idx[i]=idx[j];idx[j]=t;}
+    var m=Math.min(idx.length,Math.floor(N*.92));
+    for(i=0;i<N;i++){
+      var p=P[i];
+      if(i<m){var q=pts[idx[i]];p.tx=f.cx+(q[0]-.5)*f.size;p.ty=f.cy+(q[1]-.5)*f.size;p.has=true;}
+      else p.has=false;
+    }
+  }
+
+  // Raj: cellánkénti átlagsebesség és -pozíció (olcsó igazodás + összetartás)
+  var CELL=70;
+  function flock(dt,time){
+    var cols=Math.ceil(W/CELL)+1,rows=Math.ceil(H/CELL)+1,n=cols*rows;
+    var sx=new Float32Array(n),sy=new Float32Array(n),sv=new Float32Array(n),sw=new Float32Array(n),cn=new Float32Array(n),i,p;
+    for(i=0;i<N;i++){p=P[i];var c=((p.y/CELL)|0)*cols+((p.x/CELL)|0);if(c<0||c>=n)continue;
+      sx[c]+=p.x;sy[c]+=p.y;sv[c]+=p.vx;sw[c]+=p.vy;cn[c]++;}
+    for(i=0;i<N;i++){
+      p=P[i];var cc=((p.y/CELL)|0)*cols+((p.x/CELL)|0);
+      if(cc>=0&&cc<n&&cn[cc]>1){
+        var k=cn[cc];
+        p.vx+=((sv[cc]/k-p.vx)*1.6+(sx[cc]/k-p.x)*.35)*dt;
+        p.vy+=((sw[cc]/k-p.vy)*1.6+(sy[cc]/k-p.y)*.35)*dt;
+        // szétválás: kis véletlen lökés
+        p.vx+=(Math.random()-.5)*40*dt;p.vy+=(Math.random()-.5)*40*dt;
+      }
+      // lassú áramlási mező, hogy a raj nagy köröket írjon
+      var a=Math.sin(p.x*.004+time*.4)+Math.cos(p.y*.005-time*.3);
+      p.vx+=Math.cos(a*2)*30*dt;p.vy+=Math.sin(a*2)*30*dt;
+      var sp=Math.hypot(p.vx,p.vy)||1,target=85;
+      p.vx+=(p.vx/sp*target-p.vx)*1.2*dt;p.vy+=(p.vy/sp*target-p.vy)*1.2*dt;
+    }
+  }
+
+  function step(dt,time){
+    var i,p,form=phase==='form';
+    if(!form||true)flock(dt,time);
+    for(i=0;i<N;i++){
+      p=P[i];
+      if(form&&p.has){
+        var dx=p.tx-p.x,dy=p.ty-p.y;
+        p.vx+=(dx*14-p.vx*5.2)*dt;p.vy+=(dy*14-p.vy*5.2)*dt;
+      }
+      var mx=p.x-mouse.x,my=p.y-mouse.y,md=mx*mx+my*my;
+      if(md<9000){var m=1-md/9000;p.vx+=mx*m*9*dt;p.vy+=my*m*9*dt;}
+      p.x+=p.vx*dt;p.y+=p.vy*dt;
+      if(!(form&&p.has)){
+        if(p.x<-10)p.x=W+10;else if(p.x>W+10)p.x=-10;
+        if(p.y<-10)p.y=H+10;else if(p.y>H+10)p.y=-10;
+      }
+    }
+  }
+
+  function draw(){
+    ctx.fillStyle='rgba(16,28,44,.22)';ctx.fillRect(0,0,W,H);
+    var form=phase==='form',i,p;
+    for(var c=0;c<2;c++){
+      ctx.fillStyle=c===0?'#ffb429':'#52c7f2';
+      ctx.beginPath();
+      for(i=0;i<N;i++){p=P[i];if(p.c!==c)continue;
+        var s=(form&&p.has)?2.2:1.7;ctx.rect(p.x-s/2,p.y-s/2,s,s);}
+      ctx.fill();
+    }
+  }
+
+  function setLabel(on){labelEl.textContent=shapes[shapeIdx].name;labelEl.classList.toggle('on',on);}
+
+  var last=0,time=0;
+  function loop(ts){
+    var dt=Math.min((ts-last)/1000||.016,.05);last=ts;time+=dt;phaseT+=dt;
+    if(phase==='free'&&phaseT>FREE){phase='form';phaseT=0;assign();setLabel(true);}
+    else if(phase==='form'&&phaseT>FORM){phase='free';phaseT=0;shapeIdx=(shapeIdx+1)%shapes.length;setLabel(false);}
+    step(dt,time);draw();requestAnimationFrame(loop);
+  }
+
+  window.addEventListener('pointermove',function(e){var r=cv.getBoundingClientRect();mouse.x=e.clientX-r.left;mouse.y=e.clientY-r.top;});
+  window.addEventListener('pointerleave',function(){mouse.x=mouse.y=-999;});
+  var rt;window.addEventListener('resize',function(){clearTimeout(rt);rt=setTimeout(layout,150);});
+
+  buildTargets();layout();
+  if(reduce){ // mozgáscsökkentés: egyszer kirajzolt, álló alakzat
+    shapeIdx=1;assign();phase='form';setLabel(true);
+    for(var k=0;k<400;k++)step(.016,k*.016);
+    ctx.fillStyle='#101c2c';ctx.fillRect(0,0,W,H);draw();
+  } else requestAnimationFrame(loop);
+})();
+</script>
+</body>
+</html>
